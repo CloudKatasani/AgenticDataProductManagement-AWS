@@ -1,0 +1,226 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Agentic Data Product Management — a private, access-controlled demo or sandbox on a single EC2
+  instance with RDS PostgreSQL. NOT an internet-facing production deployment: ADPM has no user
+  management yet, so the network is the authentication boundary. See docs/AWS-DEPLOY.md §1.
+
+  UNVERIFIED: this template has not been deployed. It is written from the AWS resource
+  documentation, not from a successful stack creation. Validate it and review the security group
+  rules against your own standards before running it.
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label: { default: Network }
+        Parameters: [VpcId, AppSubnetId, DbSubnetIds, AllowedCidr]
+      - Label: { default: Application }
+        Parameters: [ImageUri, InstanceType, KeyPairName]
+      - Label: { default: Database }
+        Parameters: [DbInstanceClass, DbAllocatedStorage]
+
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: VPC to deploy into.
+  AppSubnetId:
+    Type: AWS::EC2::Subnet::Id
+    Description: Subnet for the application instance. Public if you want to reach it directly.
+  DbSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Two or more subnets in different AZs for the RDS subnet group. Private.
+  AllowedCidr:
+    Type: String
+    Description: >-
+      CIDR permitted to reach the application over HTTPS. This is the security control that
+      compensates for ADPM having no user management. Do not set it to 0.0.0.0/0.
+    AllowedPattern: ^(\d{1,3}\.){3}\d{1,3}/\d{1,2}$
+    ConstraintDescription: Must be a CIDR block, e.g. 203.0.113.0/24
+  ImageUri:
+    Type: String
+    Description: ECR image URI, e.g. 123456789012.dkr.ecr.eu-west-1.amazonaws.com/adpm:1
+  InstanceType:
+    Type: String
+    Default: t3.small
+    AllowedValues: [t3.small, t3.medium, t3.large]
+    Description: t3.micro is too small — the app needs ~1GB and the OS needs the rest.
+  KeyPairName:
+    Type: String
+    Default: ''
+    Description: Optional. Leave blank and use SSM Session Manager instead of SSH.
+  DbInstanceClass:
+    Type: String
+    Default: db.t4g.micro
+    AllowedValues: [db.t4g.micro, db.t4g.small, db.t4g.medium]
+  DbAllocatedStorage:
+    Type: Number
+    Default: 20
+    MinValue: 20
+
+Conditions:
+  HasKeyPair: !Not [!Equals [!Ref KeyPairName, '']]
+
+Resources:
+  # --- Secrets --------------------------------------------------------------
+  # Generated in-stack so no secret is ever typed into a console, a script or this file.
+  AuthSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub '${AWS::StackName}/auth-secret'
+      Description: Signs the ADPM session JWT. Rotating it signs every user out.
+      GenerateSecretString:
+        PasswordLength: 48
+        ExcludePunctuation: true
+
+  DbSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub '${AWS::StackName}/db-password'
+      GenerateSecretString:
+        SecretStringTemplate: '{"username":"adpm"}'
+        GenerateStringKey: password
+        PasswordLength: 32
+        ExcludeCharacters: '"@/\'
+
+  # --- Network --------------------------------------------------------------
+  AppSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: ADPM application instance
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: !Ref AllowedCidr
+          Description: HTTPS from the permitted range only
+      Tags:
+        - { Key: Name, Value: !Sub '${AWS::StackName}-app' }
+
+  DbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: ADPM database — reachable only from the application instance
+      VpcId: !Ref VpcId
+      Tags:
+        - { Key: Name, Value: !Sub '${AWS::StackName}-db' }
+
+  DbIngressFromApp:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref DbSecurityGroup
+      IpProtocol: tcp
+      FromPort: 5432
+      ToPort: 5432
+      SourceSecurityGroupId: !Ref AppSecurityGroup
+      Description: PostgreSQL from the application security group only
+
+  # --- Database -------------------------------------------------------------
+  DbSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: !Sub '${AWS::StackName} database subnets'
+      SubnetIds: !Ref DbSubnetIds
+
+  Database:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      DBInstanceIdentifier: !Sub '${AWS::StackName}-db'
+      Engine: postgres
+      EngineVersion: '16'
+      DBInstanceClass: !Ref DbInstanceClass
+      AllocatedStorage: !Ref DbAllocatedStorage
+      StorageType: gp3
+      StorageEncrypted: true
+      DBName: adpm
+      MasterUsername: !Sub '{{resolve:secretsmanager:${DbSecret}:SecretString:username}}'
+      MasterUserPassword: !Sub '{{resolve:secretsmanager:${DbSecret}:SecretString:password}}'
+      DBSubnetGroupName: !Ref DbSubnetGroup
+      VPCSecurityGroups: [!Ref DbSecurityGroup]
+      PubliclyAccessible: false
+      BackupRetentionPeriod: 7
+      DeletionProtection: false
+      EnableCloudwatchLogsExports: [postgresql]
+
+  # --- Application ----------------------------------------------------------
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        # SSM Session Manager, so the instance needs no SSH key and no inbound port 22.
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+        - arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly
+      Policies:
+        - PolicyName: read-own-secrets
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [secretsmanager:GetSecretValue]
+                Resource: [!Ref AuthSecret, !Ref DbSecret]
+
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref InstanceRole]
+
+  AppInstance:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: !Ref InstanceType
+      SubnetId: !Ref AppSubnetId
+      SecurityGroupIds: [!Ref AppSecurityGroup]
+      IamInstanceProfile: !Ref InstanceProfile
+      KeyName: !If [HasKeyPair, !Ref KeyPairName, !Ref 'AWS::NoValue']
+      ImageId: '{{resolve:ssm:/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64}}'
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs: { VolumeSize: 30, VolumeType: gp3, Encrypted: true, DeleteOnTermination: true }
+      Tags:
+        - { Key: Name, Value: !Sub '${AWS::StackName}-app' }
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -euxo pipefail
+          dnf install -y docker
+          systemctl enable --now docker
+
+          REGION=${AWS::Region}
+          DB_PASS=$(aws secretsmanager get-secret-value --secret-id ${DbSecret} --region $REGION --query SecretString --output text | python3 -c 'import json,sys;print(json.load(sys.stdin)["password"])')
+          AUTH=$(aws secretsmanager get-secret-value --secret-id ${AuthSecret} --region $REGION --query SecretString --output text)
+
+          aws ecr get-login-password --region $REGION | docker login --username AWS --password-stdin "$(echo ${ImageUri} | cut -d/ -f1)"
+
+          # Bound to loopback: nothing reaches the app until a TLS proxy fronts it. See
+          # docs/AWS-DEPLOY.md §5 — HTTPS is not optional, the session cookie is the whole session.
+          docker run -d --name adpm --restart unless-stopped -p 127.0.0.1:3000:3000 \
+            -e DATABASE_URL="postgresql://adpm:$DB_PASS@${Database.Endpoint.Address}:5432/adpm?schema=public&connection_limit=5" \
+            -e AUTH_SECRET="$AUTH" \
+            -e AUTH_TRUST_HOST=true \
+            -e ADPM_WORKSPACE_DIR=/var/lib/adpm/workspace \
+            -v /var/lib/adpm/workspace:/var/lib/adpm/workspace \
+            ${ImageUri}
+
+Outputs:
+  InstanceId:
+    Description: Connect with — aws ssm start-session --target <id>
+    Value: !Ref AppInstance
+  DatabaseEndpoint:
+    Value: !GetAtt Database.Endpoint.Address
+  DatabaseUrlHint:
+    Description: For the one-off migrate and seed task. Password comes from Secrets Manager.
+    Value: !Sub 'postgresql://adpm:<password>@${Database.Endpoint.Address}:5432/adpm?schema=public'
+  AuthSecretArn:
+    Value: !Ref AuthSecret
+  DbSecretArn:
+    Value: !Ref DbSecret
+  NextSteps:
+    Description: The stack does not seed the database. Do this before first use.
+    Value: 'Run the admin image once — see docs/AWS-DEPLOY.md §4 — then put TLS in front (§5).'

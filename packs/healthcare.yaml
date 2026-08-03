@@ -1,0 +1,428 @@
+key: healthcare
+name: Healthcare
+industry: Healthcare provider and payer
+version: 1.0.0
+description: >-
+  Domains, backbone and controls for a healthcare provider or payer. Illustrative and editable —
+  not authoritative, and not clinical, legal or regulatory advice.
+editable: true
+
+domains:
+  - { key: patient, name: Patient, description: Identity, demographics and consent. }
+  - { key: encounters, name: Encounters, description: Admissions, appointments and episodes of care. }
+  - { key: clinical, name: Clinical, description: Diagnoses, procedures, orders and results. }
+  - { key: scheduling-capacity, name: Scheduling & Capacity, description: Clinics, theatres, beds and staffing. }
+  - { key: claims-billing, name: Claims & Billing, description: Coding, claims and reimbursement. }
+  - { key: quality-safety, name: Quality & Safety, description: Outcomes, incidents and clinical indicators. }
+  - { key: population-health, name: Population Health, description: Cohorts, risk stratification and outreach. }
+  - { key: supply-pharmacy, name: Supply & Pharmacy, description: Medicines, devices and consumables. }
+
+conformedBackbone:
+  description: Patient to encounter to clinical event to claim.
+  entities:
+    - { key: patient, name: Patient }
+    - { key: encounter, name: Encounter }
+    - { key: clinical-event, name: Clinical Event }
+    - { key: claim, name: Claim }
+  links:
+    - { from: Patient, to: Encounter, cardinality: ONE_TO_MANY }
+    - { from: Encounter, to: Clinical Event, cardinality: ONE_TO_MANY }
+    - { from: Encounter, to: Claim, cardinality: ONE_TO_MANY }
+
+canonicalEntities:
+  - { key: patient, name: Patient, description: An individual receiving care. }
+  - { key: encounter, name: Encounter, description: A contact between a patient and a provider. }
+  - { key: clinical-event, name: Clinical Event, description: A diagnosis, procedure, order or result. }
+  - { key: claim, name: Claim, description: A billed episode submitted for reimbursement. }
+  - { key: provider, name: Provider, description: A clinician or care organisation. }
+  - { key: location, name: Location, description: A site, ward, clinic or theatre. }
+  - { key: appointment, name: Appointment, description: A scheduled future encounter. }
+  - { key: medication, name: Medication, description: A prescribed or administered drug. }
+  - { key: cohort, name: Cohort, description: A defined population group. }
+  - { key: incident, name: Incident, description: A recorded safety event. }
+  - { key: coverage, name: Coverage, description: A patient's insurance or funding entitlement. }
+
+controls:
+  - { key: phi-minimum-necessary, name: Minimum necessary use, category: Privacy, jurisdiction: General, requirement: Health data is disclosed only to the minimum extent necessary for the stated purpose. }
+  - { key: consent-research, name: Research consent, category: Privacy, jurisdiction: General, requirement: Secondary research use requires recorded consent or an approved legal basis. }
+  - { key: identity-matching, name: Patient identity matching, category: Safety, jurisdiction: General, requirement: Patient identity resolution must be deterministic or clinically reviewed before use in care. }
+  - { key: clinical-coding-accuracy, name: Clinical coding accuracy, category: Regulatory, jurisdiction: General, requirement: Coded diagnoses and procedures must reconcile to the clinical record. }
+  - { key: retention-health-record, name: Health record retention, category: Records, jurisdiction: General, requirement: Health records are retained for the statutory period after last contact. }
+  - { key: de-identification, name: De-identification standard, category: Privacy, jurisdiction: General, requirement: Analytical cohorts use de-identified data unless the purpose requires identifiers. }
+  - { key: audit-access, name: Access audit, category: Security, jurisdiction: General, requirement: Every access to an identifiable health record is logged and reviewable. }
+  - { key: residency, name: Data residency, category: Security, jurisdiction: General, requirement: Health data remains within the primary jurisdiction. }
+
+starterMetrics:
+  - { name: occupied_beds, label: Occupied beds, definition: Beds occupied at census point., grain: ward-day }
+  - { name: average_length_of_stay, label: Average length of stay, definition: Mean days from admission to discharge., grain: specialty-month }
+  - { name: readmission_rate, label: Readmission rate, definition: Share of discharges readmitted within 30 days., grain: specialty-month }
+  - { name: waiting_list_size, label: Waiting list size, definition: Patients waiting for a first appointment or procedure., grain: specialty-week }
+  - { name: appointment_dna_rate, label: Did-not-attend rate, definition: Share of appointments not attended., grain: clinic-month }
+  - { name: theatre_utilisation, label: Theatre utilisation, definition: Used theatre minutes over available minutes., grain: theatre-day }
+  - { name: claim_denial_rate, label: Claim denial rate, definition: Share of submitted claims denied., grain: payer-month }
+  - { name: cost_per_episode, label: Cost per episode, definition: Direct cost attributed per completed episode., grain: episode }
+  - { name: incident_rate, label: Safety incident rate, definition: Reported incidents per 1,000 bed days., grain: ward-month }
+  - { name: cohort_risk_score, label: Cohort risk score, definition: Mean risk score across a defined cohort., grain: cohort-month }
+
+sampleDecisions:
+  - consumerPersona: Bed Manager
+    decision: Which wards need escalation before the afternoon capacity round
+    cadence: Daily
+    currentWorkaround: A manual whiteboard round and phone calls to each ward
+    latencyTolerance: Hourly
+    consequence: Capacity decisions are made on a picture that is already two hours old.
+    questions:
+      - Which wards are forecast to exceed safe occupancy today?
+      - How many discharges are clinically ready but not yet actioned?
+      - Where is the longest wait for a bed from the emergency department?
+  - consumerPersona: Waiting List Coordinator
+    decision: Which patients to bring forward on the elective waiting list
+    cadence: Weekly
+    currentWorkaround: A spreadsheet built from a weekly system export
+    latencyTolerance: Daily
+    consequence: Patients breach their maximum wait and clinical priority is applied inconsistently.
+    questions:
+      - Which patients are within four weeks of breaching their maximum wait?
+      - Which have a higher clinical priority than their current position?
+      - Which specialties have available theatre capacity next month?
+  - consumerPersona: Revenue Integrity Lead
+    decision: Which claim denials to appeal this week
+    cadence: Weekly
+    currentWorkaround: Denial reports reviewed line by line
+    latencyTolerance: Daily
+    consequence: Recoverable denials pass their appeal window.
+    questions:
+      - Which denials are within ten days of the appeal deadline?
+      - Which denial reasons have the highest historic overturn rate?
+      - What is the value at stake per denial?
+
+platformProfiles:
+  - { key: on-prem, name: On-premises warehouse, bronze: Landing schema, silver: Conformed schema, gold: Reporting schema, ingestion: Scheduled HL7 and extract loads, orchestration: Enterprise scheduler }
+  - { key: warehouse, name: Cloud warehouse, bronze: RAW schema, silver: CONFORMED schema, gold: PRESENTATION schema, ingestion: Managed connector load, orchestration: Warehouse task graph }
+
+glossary:
+  - { term: Encounter, definition: A single contact between a patient and a care provider. }
+  - { term: Episode of care, definition: A related group of encounters treated as one unit of care. }
+  - { term: De-identification, definition: Removing or obscuring identifiers so an individual cannot reasonably be recognised. }
+  - { term: Did-not-attend, definition: A scheduled appointment the patient did not attend without notice. }
+
+seedProducts:
+  - key: bed-capacity
+    name: Bed & Capacity Position
+    domainKey: scheduling-capacity
+    archetype: EVENT_STREAM
+    tier: CONSUMER_ALIGNED
+    blueprint: true
+    description: Live ward occupancy, discharge readiness and emergency department waits.
+    persona: Bed Manager
+    decision: Which wards need escalation before the afternoon capacity round
+    cadence: Daily
+    workaround: A manual whiteboard round and phone calls to each ward
+    consequence: Capacity decisions are made on a picture that is already two hours old.
+    questions:
+      - Which wards are forecast to exceed safe occupancy today?
+      - How many discharges are clinically ready but not yet actioned?
+      - Where is the longest wait for a bed from the emergency department?
+    sources: [{ name: Admissions extract, system: Patient administration system }]
+    entities:
+      - { name: Encounter, key: encounter_id, attributes: [encounter_id, patient_id, ward_code, admitted_at, discharge_ready_at, discharged_at] }
+      - { name: Location, key: ward_code, attributes: [ward_code, specialty_code, bed_capacity_units] }
+    metrics:
+      - { name: occupied_beds, label: Occupied beds, definition: Beds occupied at census point., grain: ward-day }
+      - { name: discharge_ready_waiting, label: Discharge-ready waiting, definition: Patients clinically ready but not discharged., grain: ward-day }
+    controls: [phi-minimum-necessary, de-identification, audit-access, residency]
+    patterns: [certified-dashboard, operational-activation]
+    freshness: Every 15 minutes
+    qualityScore: 91
+    costToServeUsdPerMonth: 560
+    platformProfileKey: on-prem
+    value: { statement: Reduce time from discharge-ready to discharge by two hours on average, baseline: 6.5, unit: hours, expectedChange: -2, method: Timestamps from the patient administration system, date: '2027-01-31', realised: false }
+    telemetry: { consumers: 40, queries30d: 2200, sessions30d: 900, daysSinceLastUse: 1, freshnessBreaches30d: 2 }
+
+  - key: elective-waiting-list
+    name: Elective Waiting List
+    domainKey: encounters
+    archetype: ENTITY_MASTER
+    tier: CONSUMER_ALIGNED
+    blueprint: true
+    description: The elective waiting list with breach risk and clinical priority alignment.
+    persona: Waiting List Coordinator
+    decision: Which patients to bring forward on the elective waiting list
+    cadence: Weekly
+    workaround: A spreadsheet rebuilt each week from a system export
+    consequence: Patients breach their maximum wait and clinical priority is applied inconsistently.
+    questions:
+      - Which patients are within four weeks of breaching their maximum wait?
+      - Which have a higher clinical priority than their current position?
+      - Which specialties have available theatre capacity next month?
+    sources: [{ name: Waiting list extract, system: Patient administration system }, { name: Theatre schedule, system: Theatre system }]
+    entities:
+      - { name: Waiting Entry, key: entry_id, attributes: [entry_id, patient_id, specialty_code, added_at, priority_code, breach_date] }
+      - { name: Patient, key: patient_id, attributes: [patient_id, patient_name*, date_of_birth*, contact_phone*] }
+    metrics:
+      - { name: waiting_list_size, label: Waiting list size, definition: Patients waiting for a first appointment or procedure., grain: specialty-week }
+      - { name: breach_risk_count, label: Patients at breach risk, definition: Patients within four weeks of their maximum wait., grain: specialty-week }
+    controls: [phi-minimum-necessary, identity-matching, retention-health-record, audit-access]
+    patterns: [certified-dashboard, operational-activation, bulk-extract]
+    freshness: Daily by 06:00
+    qualityScore: 89
+    costToServeUsdPerMonth: 300
+    platformProfileKey: on-prem
+    value: { statement: Cut avoidable maximum-wait breaches by half, baseline: 180, unit: breaches per quarter, expectedChange: -90, method: Breach counts reported to the board each quarter, date: '2027-03-31', realised: false }
+    telemetry: { consumers: 22, queries30d: 460, sessions30d: 190, daysSinceLastUse: 2, freshnessBreaches30d: 0 }
+
+  - key: denial-recovery
+    name: Claim Denial Recovery
+    domainKey: claims-billing
+    archetype: INSIGHT_RECOMMENDATION
+    tier: AGGREGATE
+    description: Denied claims ranked by appeal deadline, historic overturn rate and value.
+    persona: Revenue Integrity Lead
+    decision: Which claim denials to appeal this week
+    cadence: Weekly
+    workaround: Denial reports reviewed line by line
+    consequence: Recoverable denials pass their appeal window unworked.
+    questions:
+      - Which denials are within ten days of the appeal deadline?
+      - Which denial reasons have the highest historic overturn rate?
+      - What is the value at stake per denial?
+    sources: [{ name: Claims remittance extract, system: Billing system }]
+    entities:
+      - { name: Claim, key: claim_id, attributes: [claim_id, encounter_id, payer_code, denial_reason_code, billed_amount, appeal_deadline_date] }
+    metrics:
+      - { name: claim_denial_rate, label: Claim denial rate, definition: Share of submitted claims denied., grain: payer-month }
+      - { name: recoverable_value, label: Recoverable value, definition: Billed value on denials still inside the appeal window., grain: week }
+    controls: [clinical-coding-accuracy, retention-health-record, audit-access]
+    patterns: [certified-dashboard, self-serve-exploration, bulk-extract]
+    freshness: Daily by 07:00
+    qualityScore: 88
+    costToServeUsdPerMonth: 230
+    platformProfileKey: warehouse
+    value: { statement: Increase denial recovery value by 15% within two quarters, baseline: 0, unit: percent increase in recovered value, expectedChange: 15, method: Recovered value compared against the prior two quarters, date: '2027-04-30', realised: false }
+    telemetry: { consumers: 9, queries30d: 95, sessions30d: 40, daysSinceLastUse: 6, freshnessBreaches30d: 1 }
+
+  - key: patient-identity-resolution
+    name: Patient Identity Resolution
+    domainKey: patient
+    archetype: ENTITY_MASTER
+    tier: CONSUMER_ALIGNED
+    description: One patient, one identifier, with the duplicate and merge history visible rather than hidden.
+    persona: Health Records Manager
+    decision: Which suspected duplicate records to merge this week
+    cadence: Weekly
+    workaround: Duplicate reports reviewed manually in the patient administration system
+    consequence: A clinician sees half a patient's history and repeats a test or misses an allergy.
+    questions:
+      - Which records are probable duplicates of the same patient?
+      - How many patients have records in more than one source system?
+      - Which merges were later reversed, and why?
+    sources:
+      - { name: Patient administration extract, system: PAS }
+      - { name: Community records, system: Community system }
+    entities:
+      - name: Patient
+        key: patient_id
+        attributes: [patient_id, nhs_number*, name*, date_of_birth*, source_system, merge_status]
+      - name: MergeEvent
+        key: merge_event_id
+        attributes: [merge_event_id, surviving_patient_id, merged_patient_id, merged_at, reversed]
+    metrics:
+      - { name: probable_duplicate_pairs, label: Probable duplicate pairs, definition: Record pairs above the match threshold not yet merged., grain: pair }
+      - { name: cross_system_patient_count, label: Cross-system patients, definition: Patients holding records in more than one source system., grain: patient }
+      - { name: merge_reversal_rate, label: Merge reversal rate, definition: Share of merges later reversed., grain: merge }
+    controls: [identity-matching, phi-minimum-necessary, audit-access, retention-health-record]
+    patterns: [certified-dashboard, operational-activation]
+    freshness: Daily by 05:00
+    qualityScore: 94
+    costToServeUsdPerMonth: 640
+    platformProfileKey: on-prem
+    value:
+      statement: Reduce unmerged probable duplicates from 4,200 to under 500
+      baseline: 4200
+      unit: unmerged duplicate pairs
+      expectedChange: -3700
+      method: Weekly duplicate report count
+      date: '2027-04-30'
+      realised: false
+    telemetry: { consumers: 21, queries30d: 340, sessions30d: 130, daysSinceLastUse: 2, freshnessBreaches30d: 0 }
+
+  - key: theatre-utilisation
+    name: Theatre Utilisation
+    domainKey: clinical
+    archetype: METRIC_KPI
+    tier: AGGREGATE
+    description: Scheduled versus actual theatre time, with cancellation causes and list over-run.
+    persona: Theatre Scheduling Lead
+    decision: Which lists to rebuild to recover theatre capacity next month
+    cadence: Weekly
+    workaround: Theatre logs transcribed into a scheduling spreadsheet each Friday
+    consequence: Sessions run half empty while the waiting list grows.
+    questions:
+      - Which theatre sessions ran under 70% of scheduled time?
+      - What are the leading causes of same-day cancellation?
+      - Which specialties most often over-run their allocated list?
+    sources:
+      - { name: Theatre log, system: Theatre management }
+      - { name: Scheduled lists, system: PAS }
+    entities:
+      - name: TheatreSession
+        key: session_id
+        attributes: [session_id, theatre_id, specialty, scheduled_minutes, actual_minutes, session_date]
+      - name: Cancellation
+        key: cancellation_id
+        attributes: [cancellation_id, session_id, patient_id, cancelled_at, cause_code]
+    metrics:
+      - { name: theatre_utilisation_rate, label: Theatre utilisation rate, definition: Actual operating minutes as a share of scheduled minutes., grain: session }
+      - { name: same_day_cancellations, label: Same-day cancellations, definition: Procedures cancelled on the day of surgery., grain: session }
+      - { name: list_overrun_minutes, label: List over-run, definition: Minutes a list runs beyond its allocated session., grain: session }
+    controls: [phi-minimum-necessary, clinical-coding-accuracy, audit-access, retention-health-record]
+    patterns: [certified-dashboard, self-serve-exploration]
+    freshness: Daily by 07:00
+    qualityScore: 89
+    costToServeUsdPerMonth: 410
+    platformProfileKey: warehouse
+    value:
+      statement: Lift theatre utilisation from 74% to 85%
+      baseline: 74
+      unit: percent utilisation
+      expectedChange: 11
+      method: Theatre management system reporting, monthly
+      date: '2027-03-31'
+      realised: true
+      measured: 83
+    telemetry: { consumers: 27, queries30d: 470, sessions30d: 175, daysSinceLastUse: 1, freshnessBreaches30d: 0 }
+
+  - key: safety-incident-signals
+    name: Safety Incident Signals
+    domainKey: quality-safety
+    archetype: EVENT_STREAM
+    tier: CONSUMER_ALIGNED
+    description: Reported incidents and near misses, clustered by location, category and contributing factor.
+    persona: Patient Safety Lead
+    decision: Which ward or process to investigate before an incident recurs
+    cadence: Weekly
+    workaround: Incident forms read individually with themes noted by hand
+    consequence: A pattern visible across twenty reports is only recognised after the twenty-first.
+    questions:
+      - Which incident categories are rising fastest this quarter?
+      - Which locations report near misses but never incidents?
+      - Which contributing factors recur across severity levels?
+    sources:
+      - { name: Incident reports, system: Incident reporting }
+      - { name: Ward roster, system: Workforce }
+    entities:
+      - name: SafetyIncident
+        key: incident_id
+        attributes: [incident_id, location_id, category, severity, reported_at, contributing_factor]
+      - name: Location
+        key: location_id
+        attributes: [location_id, ward_name, division, bed_count]
+    metrics:
+      - { name: incident_rate_per_bed_day, label: Incident rate per bed day, definition: Reported incidents normalised by occupied bed days., grain: location }
+      - { name: near_miss_reporting_ratio, label: Near-miss reporting ratio, definition: Near misses reported per harm incident., grain: location }
+      - { name: recurring_factor_count, label: Recurring contributing factors, definition: Contributing factors appearing across three or more incidents in a quarter., grain: factor }
+    controls: [phi-minimum-necessary, de-identification, audit-access, retention-health-record]
+    patterns: [certified-dashboard, self-serve-exploration, operational-activation]
+    freshness: Daily by 08:00
+    qualityScore: 90
+    costToServeUsdPerMonth: 350
+    platformProfileKey: on-prem
+    value:
+      statement: Raise the near-miss reporting ratio, the leading indicator of a safe culture
+      baseline: 3.1
+      unit: near misses per harm incident
+      expectedChange: 4
+      method: Quarterly safety report trend
+      date: '2027-06-30'
+      realised: false
+    telemetry: { consumers: 19, queries30d: 290, sessions30d: 105, daysSinceLastUse: 3, freshnessBreaches30d: 0 }
+
+  - key: population-risk-stratification
+    name: Population Risk Stratification
+    domainKey: population-health
+    archetype: FEATURE_STORE
+    tier: CONSUMER_ALIGNED
+    description: De-identified cohort risk features for proactive outreach, with consent state carried through.
+    persona: Population Health Analyst
+    decision: Which cohort to offer proactive outreach to this quarter
+    cadence: Quarterly
+    workaround: Risk scores produced ad hoc in a notebook nobody else can reproduce
+    consequence: Outreach goes to the cohort that is easiest to list rather than the one at most risk.
+    questions:
+      - Which cohorts show the steepest rise in unplanned admission risk?
+      - Which high-risk patients have consented to research contact?
+      - How do risk factors differ between deprivation deciles?
+    sources:
+      - { name: De-identified clinical extract, system: Data warehouse }
+      - { name: Consent register, system: Consent platform }
+    entities:
+      - name: PatientCohort
+        key: cohort_id
+        attributes: [cohort_id, cohort_name, deprivation_decile, member_count]
+      - name: RiskFeature
+        key: feature_id
+        attributes: [feature_id, cohort_id, feature_name, feature_value, computed_at]
+    metrics:
+      - { name: unplanned_admission_risk, label: Unplanned admission risk, definition: Modelled probability of unplanned admission within 12 months., grain: cohort }
+      - { name: research_consent_coverage, label: Research consent coverage, definition: Share of a cohort with active research contact consent., grain: cohort }
+      - { name: risk_factor_gradient, label: Risk factor gradient, definition: Difference in a risk factor between highest and lowest deprivation deciles., grain: factor }
+    controls: [de-identification, consent-research, phi-minimum-necessary, audit-access]
+    patterns: [ml-feature, certified-dashboard, bulk-extract]
+    freshness: Monthly, by working day 5
+    qualityScore: 87
+    costToServeUsdPerMonth: 520
+    platformProfileKey: warehouse
+    value:
+      statement: Direct outreach capacity at the highest-risk quintile rather than the easiest to list
+      baseline: 0
+      unit: outreach programmes targeted on measured risk
+      expectedChange: 4
+      method: Programme design documents referencing this product
+      date: '2027-07-31'
+      realised: false
+    telemetry: { consumers: 13, queries30d: 160, sessions30d: 60, daysSinceLastUse: 8, freshnessBreaches30d: 1 }
+
+  - key: pharmacy-stock-and-expiry
+    name: Pharmacy Stock & Expiry
+    domainKey: supply-pharmacy
+    archetype: ENTITY_MASTER
+    tier: SOURCE_ALIGNED
+    description: Medicine stock on hand by location with expiry, recall status and consumption rate.
+    persona: Chief Pharmacist
+    decision: Which stock to redistribute between sites before it expires
+    cadence: Weekly
+    workaround: Each site counts its own stock and shares a spreadsheet on request
+    consequence: One site writes off medicine that another site is buying in the same week.
+    questions:
+      - Which medicines expire within 60 days and where are they held?
+      - Which lines are recalled but still showing as available stock?
+      - Which sites consume fastest relative to holding?
+    sources:
+      - { name: Stock ledger, system: Pharmacy stock control }
+      - { name: Recall notices, system: Regulatory feed }
+    entities:
+      - name: StockLine
+        key: stock_line_id
+        attributes: [stock_line_id, site_id, medicine_code, batch_number, quantity, expiry_date]
+      - name: RecallNotice
+        key: recall_id
+        attributes: [recall_id, medicine_code, batch_number, issued_at, severity]
+    metrics:
+      - { name: expiring_stock_value, label: Expiring stock value, definition: Value of stock expiring within 60 days., grain: site }
+      - { name: recalled_stock_available, label: Recalled stock still available, definition: Stock lines under recall not yet quarantined., grain: stock line }
+      - { name: consumption_to_holding_ratio, label: Consumption to holding ratio, definition: Weekly consumption divided by quantity on hand., grain: site }
+    controls: [retention-health-record, audit-access, clinical-coding-accuracy, residency]
+    patterns: [certified-dashboard, operational-activation, api-embedded]
+    freshness: Daily by 06:00
+    qualityScore: 92
+    costToServeUsdPerMonth: 380
+    platformProfileKey: warehouse
+    value:
+      statement: Cut medicine write-off from expiry by half
+      baseline: 620000
+      unit: USD written off per year
+      expectedChange: -310000
+      method: Finance write-off ledger, year on year
+      date: '2027-05-31'
+      realised: false
+    telemetry: { consumers: 16, queries30d: 250, sessions30d: 90, daysSinceLastUse: 2, freshnessBreaches30d: 0 }
