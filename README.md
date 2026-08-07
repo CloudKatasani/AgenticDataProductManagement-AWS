@@ -2,14 +2,18 @@
 
 **This is the AWS deployment fork of
 [CloudKatasani/AgenticDataProductManagement](https://github.com/CloudKatasani/AgenticDataProductManagement).**
-The application is identical. What differs is that the changes the upstream repo *documented* as
-prerequisites for hosting have been made here: a container build, a health endpoint, a boot-time
-configuration guard, a configurable workspace mirror, a configurable seed password, and one
-CloudFormation stack.
+The application is identical. What differs is that the changes hosting actually requires have been
+made here: a container build, a health endpoint, a boot-time configuration guard, a configurable
+workspace mirror, a configurable seed password, one CloudFormation stack, and two changes the
+multi-viewer case needs — an atomic claim on agent-run step dispatch, so two people watching the
+same run cannot both dispatch it and pay for it twice, and a Server Action body limit large enough
+for a real catalogue export.
 
-**Start with [docs/AWS-DEPLOY.md](docs/AWS-DEPLOY.md).** Its first section is the one that matters:
-ADPM has no user management, so a deployed instance needs an identity boundary in front of it. That
-is a missing feature, not a setting.
+**Start with [docs/AWS-DEPLOY.md](docs/AWS-DEPLOY.md).** It is a complete runbook: prerequisites,
+build, stack, schema, seed, TLS, smoke test, cost, upgrades, operations, troubleshooting and
+teardown. Two sections deserve reading before you spend anything — §1, because ADPM has no user
+management and the network is therefore the authentication boundary, and §19, which says plainly
+what has been verified and what has not.
 
 Everything below describes the application itself and is unchanged from upstream. To run it on a
 laptop, [RUNNING.md](RUNNING.md) works as written.

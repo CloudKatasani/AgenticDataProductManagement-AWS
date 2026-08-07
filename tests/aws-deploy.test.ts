@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { findConfigProblems } from '@/lib/config/production-guard'
 
@@ -69,6 +70,59 @@ describe('production configuration guard', () => {
   it('gives every problem an actionable fix', () => {
     for (const problem of findConfigProblems({ NODE_ENV: 'production', DATABASE_URL: 'file:./x.db' })) {
       expect(problem.fix.length).toBeGreaterThan(20)
+    }
+  })
+})
+
+/**
+ * A hosted instance is watched by several people at once and stores nothing on its own disk.
+ * These cover the places that difference actually bites.
+ */
+describe('hosted-instance concerns the local build never has', () => {
+  it('claims a run step with a conditional update, so two pollers cannot both dispatch it', () => {
+    const source = readFileSync(
+      new URL('../src/lib/agents/orchestrator.ts', import.meta.url),
+      'utf8',
+    )
+    // The run console polls every couple of seconds from every open browser. Reading the step,
+    // testing its state and then writing would let two of them dispatch the same agent — every
+    // proposal produced twice, and billed twice.
+    expect(source).toMatch(/updateMany\(\{\s*where:\s*\{\s*id:\s*stepId,\s*state:\s*'PENDING'\s*\}/)
+    expect(source).toContain('claimed.count !== 1')
+  })
+
+  it('raises the Server Action body limit above the 1 MB default for catalogue uploads', () => {
+    const config = readFileSync(new URL('../next.config.ts', import.meta.url), 'utf8')
+    // A real Collibra or Alation export clears 1 MB, and the default failure is an opaque request
+    // error that never mentions size.
+    const declared = /bodySizeLimit:\s*'(\d+)mb'/.exec(config)
+    expect(declared).not.toBeNull()
+    expect(Number(declared![1])).toBeGreaterThanOrEqual(8)
+  })
+
+  it('keeps the artifact mirror optional, because container storage is ephemeral', () => {
+    const commit = readFileSync(new URL('../src/lib/artifacts/commit.ts', import.meta.url), 'utf8')
+    expect(commit).toContain('ADPM_WORKSPACE_DIR')
+    // A mirror that cannot be written must not fail a commit already recorded in the database.
+    expect(commit).toContain('mirrorWarning')
+  })
+
+  it('emits a standalone server build, so the image carries no toolchain', () => {
+    const config = readFileSync(new URL('../next.config.ts', import.meta.url), 'utf8')
+    expect(config).toContain("output: 'standalone'")
+  })
+
+  it('documents every environment variable the runtime reads', () => {
+    const env = readFileSync(new URL('../.env.example', import.meta.url), 'utf8')
+    for (const variable of [
+      'DATABASE_URL',
+      'AUTH_SECRET',
+      'ADPM_ALLOW_DEV_CONFIG',
+      'ADPM_WORKSPACE_DIR',
+      'ADPM_SEED_PASSWORD',
+      'ANTHROPIC_API_KEY',
+    ]) {
+      expect(env, `${variable} is undocumented`).toContain(variable)
     }
   })
 })
